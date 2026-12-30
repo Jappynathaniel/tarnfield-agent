@@ -10,10 +10,19 @@ Users: assistants (intake, broker emails), underwriters at three authority tiers
 ## L2 · The bet
 If an agent prepares every submission (reads, checks, researches, drafts) and people only decide and approve, then **every complete submission gets an approved first response the same day**, with a record auditors accept.
 
-- Metric M1: share of complete submissions with a first response on the day received. Target ≥ 90% on the demo set (all within the day).
-- Metric M2: correct route (need info / decline / moving to quote / refer at correct tier) on the locked test set. Target ≥ 90%, 95% CI low end above baseline.
-- Metric M3: extraction accuracy on required fields. Target ≥ 95%.
-- Guardrails: zero unsupported claims in recommendations (citation check); zero agent decisions or sends; cost ≤ $0.10 per submission; p95 preparation time ≤ 3 minutes.
+Outcomes mapped to the client's needs:
+
+| Client need | Outcome | Metric | Target |
+|---|---|---|---|
+| Faster first response (the scenario) | Complete submissions answered the same day | M1: share of complete submissions with an approved first response before `due_at`; p95 time from receipt to "prepared" | 100% of demo cases prepared before due; p95 ≤ 3 min |
+| Agents prepare each submission | Prepared cases are right | M2: correct route (need info / decline / moving to quote / refer at correct tier) on the locked set | ≥ 90%, 95% CI low end above the rules-only baseline |
+| | Facts are right | M3: required-field extraction accuracy | ≥ 95% |
+| | Gaps found on day 0 | M4: recall of missing items and conflicts (claims history, building details, value conflicts, undisclosed claims) | 100% on showcase cases, ≥ 90% on locked set |
+| Used daily alongside the policy system | Underwriter decides from one page; hand-off works | M5: case page shows broker, start date, appetite, value vs authority, claims history with sources; policy records created after decisions | 5/5 items on every case; 100% records created (with retries) |
+| A person makes every decision | No AI decisions or sends | M6: agent decisions or sends possible through any route | 0 (API tests prove refusal) |
+| A record for audit | Any decision can be replayed | M7: decided cases with inputs, sources, rule and model versions, recommendation, decider, reason and verified hash chain | 100% |
+
+Guardrails: zero unsupported claims in recommendations (citation check); cost ≤ $0.10 per submission; injection attempts flagged 100% on the red-team set.
 - Baseline: rules-only triage (keyword match on email + checklist, no model). Scored on the dev set.
 - Kill bar: if the agent can't beat the rules-only baseline on M2, ship the rules-only triage plus extraction and say so.
 
