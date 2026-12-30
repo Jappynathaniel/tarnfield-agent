@@ -33,3 +33,21 @@ def test_anthropic_placeholder_key_refused(monkeypatch):
     monkeypatch.setattr(gateway.settings, "anthropic_api_key", "your-anthropic-api-key-here")
     with pytest.raises(ModelError, match="not set"):
         call_model("ping_v1", "x", Echo)
+
+
+def test_anthropic_request_has_no_sampling_parameters(monkeypatch):
+    """Haiku 5.5 rejects temperature/top_p/top_k with a 400."""
+    import sys
+    from types import SimpleNamespace as NS
+
+    sent = {}
+
+    def create(**kwargs):
+        sent.update(kwargs)
+        return NS(content=[NS(type="thinking"), NS(type="text", text="{}")], usage=NS(input_tokens=5, output_tokens=1))
+
+    fake = NS(Anthropic=lambda **_: NS(messages=NS(create=create)), APIError=RuntimeError)
+    monkeypatch.setitem(sys.modules, "anthropic", fake)
+    monkeypatch.setattr(gateway.settings, "anthropic_api_key", "test-value")
+    assert gateway._call_anthropic("s", "u") == ("{}", 5, 1)
+    assert not {"temperature", "top_p", "top_k"} & sent.keys()

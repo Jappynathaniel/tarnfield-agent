@@ -128,7 +128,7 @@ def test_assistant_cannot_see_claims_or_decide(api, data):
     assert not any(f["field_path"].startswith(("claims[", "history[")) for f in seen["fields"])
     body = {"action": "quote", "reason": "x"}
     assert api.post(f"/submissions/{case['id']}/decision", json=body, headers=api.as_("assistant")).status_code == 403
-    assert api.get("/queue").status_code == 401
+    assert api.get("/api/queue").status_code == 401
 
 
 def test_invented_quote_is_rejected():

@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: tarnfield
+    runtime: docker
+    plan: starter   # the free plan sleeps, which would stop the agents
+    healthCheckPath: /health
+    envVars:
+      - {key: MODEL_PROVIDER, value: anthropic}
+      - {key: ANTHROPIC_MODEL, value: claude-haiku-5-5}
+      - {key: ANTHROPIC_API_KEY, sync: false}
+      - {key: DATABASE_URL, sync: false}   # Supabase "session pooler" connection string
+      - {key: DEMO_PASSWORD, sync: false}
+      - {key: AUTH_SECRET, generateValue: true}
+      - {key: DAILY_COST_CAP, value: "2.00"}

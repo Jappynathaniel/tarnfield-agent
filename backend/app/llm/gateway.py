@@ -21,7 +21,7 @@ PROMPTS = Path(__file__).parent / "prompts"
 T = TypeVar("T", bound=BaseModel)
 
 # USD per million tokens (input, output). Update when pinning a new model.
-PRICES = {"claude-haiku-5-5": (1.0, 5.0)}  # TODO verify against current Anthropic pricing before the locked run
+PRICES = {"claude-haiku-5-5": (0.10, 0.50)}  # prompts up to 100K tokens; checked 30 Dec 2026
 
 
 class ModelError(Exception):
@@ -55,15 +55,21 @@ def _call_anthropic(system: str, user: str) -> tuple[str, int, int]:
     if not settings.anthropic_api_key or settings.anthropic_api_key.startswith("your-"):
         raise ModelError("ANTHROPIC_API_KEY is not set (see .env.example)")
     client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
-    msg = client.messages.create(
-        model=settings.anthropic_model,
-        max_tokens=4096,
-        temperature=0,
-        system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-        messages=[{"role": "user", "content": user}],
-    )
+    try:
+        # no temperature/top_p: Haiku 5.5 rejects them. Low effort keeps its default thinking short.
+        msg = client.messages.create(
+            model=settings.anthropic_model,
+            max_tokens=8000,
+            extra_body={"output_config": {"effort": "low"}},
+            system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+            messages=[{"role": "user", "content": user}],
+        )
+    except anthropic.APIError as e:
+        raise ModelError(f"anthropic unavailable: {e}") from e
     text = "".join(b.text for b in msg.content if b.type == "text")
-    return text, msg.usage.input_tokens, msg.usage.output_tokens
+    u = msg.usage
+    cached = (getattr(u, "cache_creation_input_tokens", 0) or 0) + (getattr(u, "cache_read_input_tokens", 0) or 0)
+    return text, u.input_tokens + cached, u.output_tokens
 
 
 def _call_ollama(system: str, user: str) -> tuple[str, int, int]:

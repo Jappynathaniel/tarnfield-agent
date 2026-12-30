@@ -24,6 +24,14 @@ def queue(conn) -> list[dict]:
            order by (s.state in ('responded','handed_off','blocked')), s.due_at, s.ref""").fetchall()
 
 
+def outbox(conn) -> list[dict]:
+    return conn.execute(
+        """select o.id, o.type, o.subject, o.body, o.sent_at, o.submission_id, s.ref, s.insured_name, s.due_at,
+             b.name as broker
+           from outbox o join submissions s on s.id=o.submission_id left join brokers b on b.id=s.broker_id
+           order by (o.sent_at is not null), s.due_at""").fetchall()
+
+
 def case(conn, sid, role: str) -> dict | None:
     s = conn.execute("""select s.*, b.name as broker from submissions s left join brokers b on b.id=s.broker_id
                         where s.id=%s""", (sid,)).fetchone()

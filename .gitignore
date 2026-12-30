@@ -7,3 +7,6 @@ node_modules/
 data/generated/
 evals/results/*.json
 !evals/results/.gitkeep
+web/out/
+web/next-env.d.ts
+*.tsbuildinfo

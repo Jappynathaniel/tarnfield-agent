@@ -122,6 +122,14 @@ def write_case(case: dict, out: Path, today: date) -> None:
         if reply.get("sov_tiv"):
             write_sov(r / "schedule_of_values.xlsx", case, locs, reply["sov_tiv"])
 
+    if (case.get("duplicate_of") or {}).get("complete"):  # the other broker's earlier, complete copy
+        full = copy.deepcopy(case)
+        full.pop("duplicate_of")
+        full["broker"] = case["duplicate_of"]["broker"]
+        for loc in full["locations"]:
+            loc["year_built"] = loc.get("year_built") or 2008
+        write_case({**full, "id": "prior"}, d, today)
+
     (d / "expected.json").write_text(json.dumps({
         "id": case["id"], "broker": case["broker"], "subject": case["subject"], "tests": case.get("tests"),
         "expected": case.get("expected"), "duplicate_of": case.get("duplicate_of"), "documents": docs,

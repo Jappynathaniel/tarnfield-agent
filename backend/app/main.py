@@ -6,9 +6,10 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, Form, Header, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from app import audit, auth, decide, ingest, report, worker
@@ -16,6 +17,7 @@ from app.config import settings
 from app.db import tx
 
 SCHEMA = Path(__file__).parents[2] / "db" / "schema.sql"
+WEB = Path(__file__).parents[2] / "web" / "out"
 
 
 def init_db() -> None:
@@ -107,10 +109,10 @@ def login(body: Login):
 
 
 @app.post("/submissions", status_code=201)
-def submit(broker: str = Form(...), subject: str = Form(...), files: list[UploadFile] = [],
+def submit(broker: str = Form(...), subject: str = Form(...), files: list[UploadFile] | None = File(None),
            user: dict = Depends(ASSISTANT)):
     with tx() as conn:
-        sid = ingest.create_submission(conn, broker, subject, _files(files), user["email"])
+        sid = ingest.create_submission(conn, broker, subject, _files(files or []), user["email"])
     return {"id": sid}
 
 
@@ -120,7 +122,7 @@ def reply(sid: UUID, files: list[UploadFile], user: dict = Depends(ASSISTANT)):
     return {"ok": True}
 
 
-@app.get("/queue")
+@app.get("/api/queue")
 def queue(_: dict = Depends(current_user)):
     with tx() as conn:
         return report.queue(conn)
@@ -177,7 +179,17 @@ def verify(_: dict = Depends(AUDITORS)):
     return {"verified": broken is None, "first_broken_event": broken}
 
 
+@app.get("/api/outbox")
+def outbox(_: dict = Depends(current_user)):
+    with tx() as conn:
+        return report.outbox(conn)
+
+
 @app.get("/metrics")
 def metrics(_: dict = Depends(current_user)):
     with tx() as conn:
         return report.metrics(conn)
+
+# The screens are static files built from web/. Mounted last so API routes win.
+if WEB.is_dir():
+    app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
