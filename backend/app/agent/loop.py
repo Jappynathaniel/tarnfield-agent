@@ -197,13 +197,24 @@ def _note_schema(case: dict) -> type[CaseNote]:
                         reasons=(list[reason], Field(min_length=1, max_length=4)))
 
 
+def _money(path: str, value):
+    """Amounts are written out for the model, so it copies them instead of converting them."""
+    if value is None or not re.search(r"(tiv|amount|revenue)$", path):
+        return value
+    n = float(value)
+    return f"${n:,.0f} ({n / 1e6:g} million)" if n >= 1e6 else f"${n:,.0f}"
+
+
 def _view(case: dict, history: list[dict]) -> str:
     s, ev = case["submission"], case["eval"]
+    total = _money("total_tiv", ev["total_tiv"])
+    fields = {k: [f["field_path"], _money(f["field_path"], f["value"]), f["status"], f["origin"]]
+              for k, f in case["fields"].items()}
     return json.dumps({
-        "reference": s["ref"], "insured": s["insured_name"], "band": ev["band"], "total_tiv": ev["total_tiv"],
+        "reference": s["ref"], "insured": s["insured_name"], "band": ev["band"], "total_tiv": total,
         "required_tier": ev["tier"], "missing": ev["missing"], "conflicts": ev["conflicts"],
         "rule_floor": rules.floor_action(ev), "flags": case["flags"],
-        "fields": {k: [f["field_path"], f["value"], f["status"], f["origin"]] for k, f in case["fields"].items()},
+        "fields": fields,
         "rules": {k: [r["rule_id"], r["band"], r["detail"]] for k, r in case["rules"].items()},
         "steps_so_far": history, "available_tools": _offered(case, history),
     }, default=str)

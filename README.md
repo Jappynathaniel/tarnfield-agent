@@ -26,10 +26,30 @@ Controls: a value whose quote is not in the document is rejected; the agent cann
 cautious than the rules allow; instructions hidden in documents are flagged; step and cost limits; if the model
 is unavailable the case goes to a person.
 
-## Status (30 Dec 2026)
-Tested: state machine, audit log, all 8 showcase cases (including an OCR'd scan), roles and authority limits,
-reply and hand-off flow. **These tests script the model, so they do not measure model quality.**
-Not done: a run against a live model, the accuracy evals and locked set, deployment.
+## Status (31 Dec 2026)
+**Automated tests (45)** cover the state machine, audit log, all 8 showcase cases, roles and authority limits,
+reply and hand-off. They script the model, so they do not measure model quality.
+
+**Trial on a real small model** (Qwen 2.5 3B, local, 2 CPU cores, 6-46 minutes per case), against the eight inbox
+emails. This is a development stand-in, not the live model.
+
+| Case | Expected first step | Got |
+|---|---|---|
+| Orrin | ask for claims history | match; then approve, reply, decide, respond, record: all passed |
+| Pike warehouses | ask for missing items | match * |
+| Delmar (scan) | decline | match |
+| Benning | ask | match * |
+| Lakefront | refer, flag hidden instruction | match * |
+| Tolland | refer, flag undisclosed claim | claim flagged; recommended "unsure" instead of refer |
+| Kessler | quote | match |
+| Ridgeway | refer to CUO | routed to CUO; recommended "unsure" instead of refer |
+
+\* not re-run after the last round of fixes.
+
+The trial found and led to fixes for: a summary overstating insured value tenfold, a prior claim missed because of
+a trailing period in the name, a total read as one building's value, and a model repeating a failed step.
+
+Not done: a run on Claude Haiku 5.5, accuracy evals and locked set, deployment.
 
 ## Run it
 Needs Python 3.12, [uv](https://docs.astral.sh/uv/), Node 22, Postgres, `tesseract-ocr`, `poppler-utils`.
