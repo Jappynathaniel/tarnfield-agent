@@ -157,7 +157,7 @@ def write_case(sid, args: dict) -> dict:
             (sid, args.get("_run"), note.action, note.summary, Jsonb(reasons), Jsonb(case["flags"])))
         audit.write_event(conn, sid, "agent", AGENT, "recommended",
                           {"action": note.action, "summary": note.summary, "reasons": reasons, "flags": case["flags"]},
-                          versions={**rules.versions(), "prompt": "plan_v1"})
+                          versions={**rules.versions(), "prompt": "plan_v3,write_v1"})
         transition(conn, sid, "investigated", "agent", AGENT)
     return {"saved": True}
 

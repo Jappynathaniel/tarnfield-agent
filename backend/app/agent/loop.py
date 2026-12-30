@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import json
 import re
+from typing import Literal
 
 from psycopg.types.json import Jsonb
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, create_model, field_validator
 
 from app import audit, clearance, drafts, extract, reader, rules, systems
-from app.agent.tools import AGENT, TOOLS, ToolError, load_case, raise_flag, run_rules
+from app.agent.tools import AGENT, TOOLS, CaseNote, ToolError, load_case, raise_flag, run_rules
 from app.config import settings
 from app.db import tx
 from app.llm import gateway
@@ -27,6 +28,12 @@ class Action(BaseModel):
     input: dict = {}
     reason: str = ""
 
+    @field_validator("tool")
+    @classmethod
+    def bare_name(cls, value: str) -> str:
+        """Small models write 'lookup_property {}' or 'lookup_property()'; the name is the first word."""
+        return (re.match(r"\s*([a-z_]*)", value.lower())[1]) or value
+
 
 class Stop(Exception):
     """Hand the case to a person."""
@@ -37,7 +44,7 @@ def wake(sid, trigger: str = "new_submission") -> str:
     with tx() as conn:
         run = conn.execute(
             """insert into agent_runs (submission_id, trigger, model, prompt_version)
-               values (%s,%s,%s,'extract_v1,plan_v1') returning id""",
+               values (%s,%s,%s,'extract_v2,plan_v3,write_v1') returning id""",
             (sid, trigger, settings.model_id)).fetchone()["id"]
     outcome = "waiting_on_person"
     try:
@@ -161,6 +168,33 @@ def _hold_duplicate(sid, run) -> bool:
     return True
 
 
+def _offered(case: dict, history: list[dict]) -> list[str]:
+    """Only tools that can still change something. Small models repeat whatever stays on the menu."""
+    done = {h["tool"] for h in history if not h["error"]}
+    gaps = any(m.startswith("locations[") for m in case["eval"]["missing"])
+    tools = ["lookup_property"] if gaps and "lookup_property" not in done else []
+    tools += [] if "search_guidelines" in done else ["search_guidelines"]
+    return [*tools, "write_case", "escalate"]
+
+
+def _next_step(offered: list[str]) -> type[Action]:
+    return create_model("NextStep", __base__=Action, tool=(Literal[tuple(offered)], ...))
+
+
+def _note_schema(case: dict) -> type[CaseNote]:
+    """The model can only pick an action the rules allow and cite evidence that exists."""
+    floor = rules.floor_action(case["eval"])
+    allowed = {"quote": ["quote", "refer", "need_info", "decline", "unsure"],
+               "refer": ["refer", "need_info", "decline", "unsure"],
+               "need_info": ["need_info", "decline", "unsure"], "decline": ["decline", "unsure"]}[floor]
+    if floor == "need_info" and case["eval"]["missing"]:
+        allowed = ["need_info"]  # something required is absent: asking for it is the only honest next step
+    reason = create_model("Reason", text=(str, ...), evidence=(list[Literal[tuple(case["fields"]) or ("",)]], ...),
+                          rules=(list[Literal[tuple(case["rules"]) or ("",)]], ...))
+    return create_model("Note", __base__=CaseNote, action=(Literal[tuple(allowed)], ...),
+                        reasons=(list[reason], Field(min_length=1, max_length=4)))
+
+
 def _view(case: dict, history: list[dict]) -> str:
     s, ev = case["submission"], case["eval"]
     return json.dumps({
@@ -169,24 +203,32 @@ def _view(case: dict, history: list[dict]) -> str:
         "rule_floor": rules.floor_action(ev), "flags": case["flags"],
         "fields": {k: [f["field_path"], f["value"], f["status"], f["origin"]] for k, f in case["fields"].items()},
         "rules": {k: [r["rule_id"], r["band"], r["detail"]] for k, r in case["rules"].items()},
-        "steps_so_far": history,
+        "steps_so_far": history, "available_tools": _offered(case, history),
     }, default=str)
 
 
 def _investigate(sid, run) -> None:
-    history: list[dict] = []
-    for seq in range(1, settings.max_steps + 1):
+    # every case needs our own records checked, so this step is not left to the model
+    first = Action(tool="lookup_policy_system", reason="required for every case")
+    found = TOOLS[first.tool](sid, {"_run": run})
+    _log_call(run, 1, first, found, None)
+    history: list[dict] = [{"tool": first.tool, "result": found, "error": None}]
+    for seq in range(2, settings.max_steps + 1):
         with tx() as conn:
             case = load_case(conn, sid)
-        result = gateway.call_model("plan_v1", _view(case, history), Action)
+        result = gateway.call_model("plan_v3", _view(case, history), _next_step(_offered(case, history)))
         cost = _spend(run, [result])
         action: Action = result.data
         output, error = None, None
+        if action.tool == "write_case" and "write_case" in _offered(case, history):
+            note = gateway.call_model("write_v1", _view(case, history), _note_schema(case))
+            cost = _spend(run, [note])
+            action = action.model_copy(update={"input": note.data.model_dump()})
         if action.tool == "escalate":
             _log_call(run, seq, action, {"escalated": True}, None)
             raise Stop(f"agent escalated: {action.input.get('reason') or action.reason}")
-        if action.tool not in TOOLS:
-            error = f"no such tool: {action.tool}"
+        if action.tool not in _offered(case, history):
+            error = f"no such tool available now: {action.tool}. Choose one of {_offered(case, history)}"
         else:
             try:
                 output = TOOLS[action.tool](sid, {**action.input, "_run": run})
@@ -198,6 +240,9 @@ def _investigate(sid, run) -> None:
         history.append({"tool": action.tool, "result": output, "error": error})
         if action.tool == "write_case" and not error:
             return
+        last = [(h["tool"], h["error"]) for h in history[-3:]]
+        if error and len(last) == 3 and len(set(last)) == 1:
+            raise Stop(f"the agent repeated a failing step: {error}")
         if cost >= settings.max_cost_per_run:
             raise Stop("cost limit for one run reached")
     raise Stop("step limit reached without a finished case")

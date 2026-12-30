@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from app import audit, auth, decide, ingest, report, worker
+from app import audit, auth, decide, ingest, mail, report, worker
 from app.config import settings
 from app.db import tx
 
@@ -106,6 +106,12 @@ def login(body: Login):
     if not session:
         raise HTTPException(401, "wrong email or password")
     return session
+
+
+@app.post("/mail", status_code=201)
+def receive_mail(files: list[UploadFile], user: dict = Depends(ASSISTANT)):
+    """The stand-in mailbox: each file is one email exactly as received."""
+    return {"ids": [mail.receive(raw, user["email"]) for _, raw in _files(files)]}
 
 
 @app.post("/submissions", status_code=201)

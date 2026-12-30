@@ -5,7 +5,8 @@ and approves every message to a broker. Built for a fictional client (Tarnfield 
 
 ## How it works
 ```
-email + PDF/Excel/scans -> read (OCR if scanned) -> model extracts, code checks every quote
+broker email (.eml) + PDF/Excel/scans -> thread and duplicate check -> read (OCR if scanned)
+  -> spreadsheets parsed by code, model extracts the rest, code checks every quote
   -> clearance -> appetite / completeness / authority rules (code)
   -> operations agent investigates and writes the case (model chooses tools, code enforces limits)
   -> underwriter decides -> assistant approves the reply -> record created in the policy system
@@ -16,6 +17,10 @@ email + PDF/Excel/scans -> read (OCR if scanned) -> model extracts, code checks 
 | Used every day, beside the policy system | Queue, Case, Outbox screens; `app/systems.py`, `stubs/` |
 | A person makes every decision | `app/decide.py`, `app/state.py`: the agent has no tool to decide or send |
 | Record of information, recommendation, who and why | `app/audit.py`, hash-chained append-only log, PDF export |
+
+**No RAG, on purpose.** Each case is a handful of documents that fit in the model's context, and the appetite,
+completeness and authority rules are short versioned files applied by code. Search over guideline text is one
+agent tool; a vector store would add a failure point without adding accuracy at this size.
 
 Controls: a value whose quote is not in the document is rejected; the agent cannot recommend anything less
 cautious than the rules allow; instructions hidden in documents are flagged; step and cost limits; if the model
@@ -49,13 +54,16 @@ The password is the `DEMO_PASSWORD` setting.
 ## Assumptions (not confirmed by the client)
 Records kept 7 years; one data region, pinned model versions, no retention or training by the provider;
 property underwritten in full, general liability captured and referred; first broker with a submission holds it;
-about 150 submissions a week; broker replies arrive in the same thread (simulated by upload); the appetite guide
+about 150 submissions a week; broker replies arrive in the same thread (matched on In-Reply-To
+and the sender's domain); the appetite guide
 is ours (`rules/appetite.yaml`); working day Mon-Fri 09:00-18:00, received before 15:00 is due that day.
 Client answers in full: `docs/client-answers.md`.
 
 ## Choices and limits
 - Demo sign-in with fixed accounts instead of a real identity provider.
 - Broker messages are templates, so they cannot invent terms or a price. "Send" records approval; no email goes out.
+- Email is delivered to the app as `.eml` files (`POST /mail`, "Deliver an email" on the queue screen), a stand-in
+  for a mailbox connection (Microsoft Graph or IMAP in a real rollout).
 - Documents are stored in the database. Stand-in systems keep records in memory.
 - The audit chain detects edits inside the log; detecting removal of the newest rows needs the latest hash kept
   elsewhere. Personal data is not yet masked in logs, and the 7-year retention is not yet enforced.

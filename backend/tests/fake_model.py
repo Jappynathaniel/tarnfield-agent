@@ -39,9 +39,6 @@ def extract(text: str) -> list[dict]:
 
 
 def plan(view: dict) -> dict:
-    done = [s["tool"] for s in view["steps_so_far"] if not s["error"]]
-    if "lookup_policy_system" not in done:
-        return {"tool": "lookup_policy_system", "reason": "check our own records"}
     rule_ids = list(view["rules"])[:2]
     reasons = [{"text": "See the rule results", "rules": rule_ids, "evidence": list(view["fields"])[:1]}]
     return {"tool": "write_case", "reason": "enough to prepare",
@@ -49,7 +46,9 @@ def plan(view: dict) -> dict:
 
 
 def call(prompt_id: str, inputs: str, schema):
-    if prompt_id == "extract_v1":
+    if prompt_id == "write_v1":
+        data = plan(json.loads(inputs))["input"]
+    elif prompt_id == "extract_v2":
         data = {"items": extract(inputs.split(">", 1)[1].rsplit("</document>", 1)[0])}
     else:
         data = plan(json.loads(inputs))

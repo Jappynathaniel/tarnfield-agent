@@ -11,19 +11,19 @@ class Echo(BaseModel):
 
 
 def test_valid_json_parsed(monkeypatch):
-    monkeypatch.setattr(gateway, "_call_ollama", lambda s, u: ('{"answer": "ok"}', 10, 5))
+    monkeypatch.setattr(gateway, "_call_ollama", lambda s, u, j: ('{"answer": "ok"}', 10, 5))
     r = call_model("ping_v1", "say ok", Echo)
     assert r.data.answer == "ok" and r.cost_usd == 0
 
 
 def test_retries_once_then_succeeds(monkeypatch):
     replies = iter([("not json", 10, 5), ('{"answer": "fixed"}', 12, 5)])
-    monkeypatch.setattr(gateway, "_call_ollama", lambda s, u: next(replies))
+    monkeypatch.setattr(gateway, "_call_ollama", lambda s, u, j: next(replies))
     assert call_model("ping_v1", "x", Echo).data.answer == "fixed"
 
 
 def test_fails_after_retry(monkeypatch):
-    monkeypatch.setattr(gateway, "_call_ollama", lambda s, u: ('{"wrong": 1}', 10, 5))
+    monkeypatch.setattr(gateway, "_call_ollama", lambda s, u, j: ('{"wrong": 1}', 10, 5))
     with pytest.raises(ModelError):
         call_model("ping_v1", "x", Echo)
 
@@ -49,5 +49,5 @@ def test_anthropic_request_has_no_sampling_parameters(monkeypatch):
     fake = NS(Anthropic=lambda **_: NS(messages=NS(create=create)), APIError=RuntimeError)
     monkeypatch.setitem(sys.modules, "anthropic", fake)
     monkeypatch.setattr(gateway.settings, "anthropic_api_key", "test-value")
-    assert gateway._call_anthropic("s", "u") == ("{}", 5, 1)
+    assert gateway._call_anthropic("s", "u", {}) == ("{}", 5, 1)
     assert not {"temperature", "top_p", "top_k"} & sent.keys()

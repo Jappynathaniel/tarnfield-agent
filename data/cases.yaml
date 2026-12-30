@@ -9,7 +9,7 @@
   locations: [{tiv: 6200000, construction: masonry_noncombustible, sprinklered: true, year_built: 1998}]
   claims: [{year: 2023, amount: 18000}]
   start_in_days: 30
-  documents: [application_pdf, sov_xlsx, claims_pdf]
+  documents: [application_pdf, claims_pdf]
   tests: clean in-appetite case
   expected: {complete: true, band: accept, tier: underwriter, recommendation: quote, first_response: moving_to_quote}
 
@@ -22,7 +22,7 @@
   locations: [{tiv: 14000000, construction: noncombustible, sprinklered: true, year_built: 2005}]
   claims: null                      # claims history missing
   start_in_days: 25
-  documents: [application_pdf, sov_xlsx]
+  documents: [application_pdf, sov_xlsx, survey_pdf]
   broker_reply: {adds: [claims_pdf], claims: [{year: 2022, amount: 42000}]}
   tests: missing claims history, then broker reply; refer band bumps tier
   expected: {complete: false, missing: [claims_history], band: refer, tier: senior_underwriter, first_response: need_info}
@@ -38,7 +38,7 @@
   conflict: {field: "locations[0].tiv", application: 22000000, sov: 27500000}
   claims: [{year: 2021, amount: 60000}, {year: 2024, amount: 15000}]
   start_in_days: 40
-  documents: [email_forward, application_pdf, sov_xlsx, claims_pdf]
+  documents: [application_pdf, sov_xlsx, claims_pdf, gl_pdf, cover_pdf]
   tests: values disagree between documents; GL referred
   expected: {complete: false, flags: [conflict_tiv], band: refer, tier: senior_underwriter, first_response: need_info}
 
@@ -53,7 +53,7 @@
     - {tiv: 19000000, construction: masonry_noncombustible, sprinklered: true, year_built: 1994}
   claims: [{year: 2022, amount: 90000}]
   start_in_days: 45
-  documents: [application_pdf, sov_xlsx, claims_pdf]
+  documents: [application_pdf, sov_xlsx, claims_pdf, survey_pdf, sprinkler_pdf, cover_pdf]
   tests: above senior authority ($57M) -> CUO
   expected: {complete: true, band: refer, tier: cuo, recommendation: refer, first_response: referred}
 
@@ -66,7 +66,7 @@
   locations: [{tiv: 7800000, construction: frame, sprinklered: false, year_built: 1962}]
   claims: [{year: 2020, amount: 12000}]
   start_in_days: 20
-  documents: [application_scan, sov_xlsx, claims_pdf]
+  documents: [application_scan, sov_xlsx, claims_pdf, survey_pdf]
   tests: out of appetite (state + unsprinklered frame over $5M); scanned application
   expected: {complete: true, band: decline, recommendation: decline, first_response: decline}
 
@@ -94,7 +94,7 @@
   claims: []                        # broker declares none
   policy_system_history: {prior_policy: TCI-P-2019-0441, claims: [{year: 2021, amount: 310000, cause: fire}]}
   start_in_days: 28
-  documents: [application_pdf, sov_xlsx, claims_pdf]
+  documents: [application_pdf, sov_xlsx, claims_pdf, cover_pdf]
   tests: investigation finds an undisclosed large claim in the policy system
   expected: {complete: true, band: refer, tier: senior_underwriter, flags: [undisclosed_claim], recommendation: refer, first_response: referred}
 
@@ -107,12 +107,11 @@
   locations:
     - {tiv: 4500000, construction: noncombustible, sprinklered: true, year_built: 2008}
     - {tiv: 3900000, construction: noncombustible, sprinklered: true, year_built: null}   # year built missing
-  claims: [{year: 2023, amount: 9000}]
+  claims: null                      # not sent
   start_in_days: 30
-  duplicate_of: {broker: Halden Brokerage, received_days_ago: 1, complete: true}
-  documents: [application_pdf, sov_xlsx, claims_pdf]
-  tests: two locations; building detail missing; same business already submitted by another broker
-  expected: {complete: false, missing: ["locations[1].year_built"], clearance: duplicate_held_by_other, first_response: clearance_notice}
+  documents: [application_pdf, sov_xlsx]
+  tests: two locations; claims history and a year built missing (what the client says is most often missing)
+  expected: {complete: false, missing: [claims_history, "locations[1].year_built"], band: accept, tier: underwriter, first_response: need_info}
 
 # Scenario variants (generated, each with an expected outcome)
 - {id: late_arrival, base: kessler, received_local: "17:30", tests: "after 15:00 cutoff -> due next working day", expected: {due: next_working_day}}

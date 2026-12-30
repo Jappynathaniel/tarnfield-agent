@@ -1,5 +1,5 @@
 # Required to call a property submission complete. Most often missing (client): claims history, building details.
-version: completeness-2026.12.30-1
+version: completeness-2026.12.30-2
 property:
   required_fields:
     - insured.name
@@ -12,9 +12,8 @@ property:
     - locations[].construction
     - locations[].year_built
     - locations[].sprinklered
-  required_documents:
+  required_documents:   # building details may come in the application or a schedule; the fields above decide
     - application          # ACORD 125/140 style
-    - schedule_of_values   # SOV spreadsheet
     - claims_history       # 5-year loss runs
   claims_history_max_age_days: 90
 general_liability:

@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from app import audit, normalise
 from app.llm import gateway
 
-PROMPT = "extract_v1"
+PROMPT = "extract_v2"
 
 
 class Item(BaseModel):
@@ -32,6 +32,21 @@ KNOWN = re.compile(
     r"^(insured\.(name|address|industry_code|state|annual_revenue|operations_description)|broker\.name|"
     r"policy\.start_date|lines|total_tiv|locations\[\d+\]\.(address|tiv|construction|year_built|sprinklered)|"
     r"claims\[\d+\]\.(year|amount)|claims\.(none_declared|valued_as_of))$")
+
+
+def tidy(item: Item, so_far: list[dict]) -> Item:
+    """Two mislabels small models make. The quote and value are still checked afterwards."""
+    if re.match(r"locations\[\d+\]\.tiv$", item.field) and "total" in item.quote.lower():
+        return item.model_copy(update={"field": "total_tiv"})
+    if m := re.match(r"(claims|locations)\[N\]\.(\w+)$", item.field):  # the letter N copied from the prompt
+        n = sum(1 for i in so_far if re.match(rf"{m[1]}\[\d+\]\.{m[2]}$", i["field"]))
+        return item.model_copy(update={"field": f"{m[1]}[{n}].{m[2]}"})
+    return item
+
+
+def plain(text: str) -> str:
+    """Compare quotes without the page markers and escaping some models add."""
+    return normalise.squash(re.sub(r"\[page \d+\]", " ", text).replace("\\", ""))
 
 
 def typed(field: str, raw: str):
@@ -56,11 +71,36 @@ def verify(item: Item, text: str) -> str | None:
         return "unknown field"
     if typed(item.field, item.value) is None:
         return "value could not be read"
-    if normalise.squash(item.quote) not in normalise.squash(text):
+    if not plain(item.quote) or plain(item.quote) not in plain(text):
         return "quote is not in the document"
-    if item.field != "claims.none_declared" and normalise.squash(item.value) not in normalise.squash(item.quote):
+    if item.field != "claims.none_declared" and plain(item.value).rstrip(".") not in plain(item.quote):
         return "quote does not contain the value"
     return None
+
+
+COLUMNS = {"tiv": ("tiv", "total insured value", "insured value"), "address": ("address", "location address"),
+           "construction": ("construction", "construction type"), "year_built": ("year built", "built"),
+           "sprinklered": ("sprinklered", "sprinklers")}
+
+
+def from_schedule(doc: dict) -> list[dict]:
+    """A spreadsheet with recognisable columns needs no model: read it by code, however many rows it has."""
+    items, page, row_number = [], 1, 0
+    for line in doc["text_content"].splitlines():
+        if m := re.match(r"\[page (\d+)\]", line):
+            page = int(m[1])
+            continue
+        row = {k.strip().lower(): v.strip() for k, v in (p.split("=", 1) for p in line.split(" | ") if "=" in p)}
+        found = {key: next((row[a] for a in names if row.get(a)), None) for key, names in COLUMNS.items()}
+        if found["tiv"] is None:
+            continue
+        for key, raw in found.items():
+            value = typed(f"locations[0].{key}", raw) if raw is not None else None
+            if value is not None:
+                items.append({"field": f"locations[{row_number}].{key}", "value": value, "document_id": doc["id"],
+                              "kind": doc["kind"], "page": page, "quote": line})
+        row_number += 1
+    return items
 
 
 def latest_documents(conn, submission_id) -> list[dict]:
@@ -75,10 +115,16 @@ def extract_all(docs: list[dict]) -> tuple[list[dict], list[dict], list[gateway.
     for d in docs:
         if not d["readable"] or not d["text_content"]:
             continue
+        if d["filename"].lower().endswith(".xlsx") and (rows := from_schedule(d)):
+            accepted += rows
+            continue
         result = gateway.call_model(
             PROMPT, f'<document name="{d["filename"]}" untrusted="true">\n{d["text_content"]}\n</document>', Extraction)
         usage.append(result)
         for item in result.data.items:
+            if not item.value.strip():
+                continue  # "not stated" is not a claim to check
+            item = tidy(item, accepted)
             why = verify(item, d["text_content"])
             if why:
                 rejected.append({"document": d["filename"], "field": item.field, "value": item.value, "why": why})

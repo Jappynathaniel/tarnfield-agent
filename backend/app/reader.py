@@ -54,8 +54,10 @@ def kind_of(filename: str, text: str) -> str:
         return "email"
     if "loss run" in probe or "claims history" in probe:
         return "claims_history"
-    if "schedule of values" in probe or "tiv=" in probe:
+    if "schedule of values" in probe:
         return "schedule_of_values"
     if "application" in probe:
         return "application"
+    if "tiv=" in probe:
+        return "schedule_of_values"
     return "other"

@@ -49,7 +49,7 @@ def _extract_json(text: str) -> str:
     return match.group(0)
 
 
-def _call_anthropic(system: str, user: str) -> tuple[str, int, int]:
+def _call_anthropic(system: str, user: str, schema: dict) -> tuple[str, int, int]:
     import anthropic
 
     if not settings.anthropic_api_key or settings.anthropic_api_key.startswith("your-"):
@@ -72,13 +72,13 @@ def _call_anthropic(system: str, user: str) -> tuple[str, int, int]:
     return text, u.input_tokens + cached, u.output_tokens
 
 
-def _call_ollama(system: str, user: str) -> tuple[str, int, int]:
+def _call_ollama(system: str, user: str, schema: dict) -> tuple[str, int, int]:
     r = httpx.post(
         f"{settings.ollama_url}/api/chat",
         json={
             "model": settings.ollama_model,
             "stream": False,
-            "format": "json",
+            "format": schema,  # constrained decoding: a small model cannot leave the schema
             "options": {"temperature": 0},
             "messages": [
                 {"role": "system", "content": system},
@@ -98,14 +98,13 @@ def _cost(model: str, tin: int, tout: int) -> float:
 
 
 def call_model(prompt_id: str, inputs: str, schema: type[T]) -> Result:
-    system = load_prompt(prompt_id) + "\n\nReply with one JSON object matching this schema:\n" + json.dumps(
-        schema.model_json_schema()
-    )
+    wanted = schema.model_json_schema()
+    system = load_prompt(prompt_id) + "\n\nReply with one JSON object matching this schema:\n" + json.dumps(wanted)
     call = _call_anthropic if settings.model_provider == "anthropic" else _call_ollama
     user, total_in, total_out, last_error = inputs, 0, 0, None
     for _attempt in range(2):
         try:
-            text, tin, tout = call(system, user)
+            text, tin, tout = call(system, user, wanted)
         except httpx.HTTPError as e:
             raise ModelError(f"{settings.model_provider} unavailable: {e}") from e
         total_in += tin

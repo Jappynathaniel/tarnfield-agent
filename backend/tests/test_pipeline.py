@@ -11,7 +11,7 @@ import pytest
 from app_stubs_loader import stubs_app
 from fastapi.testclient import TestClient
 
-from app import audit, auth, extract, ingest, seed, systems, worker
+from app import audit, auth, extract, ingest, mail, seed, systems, worker
 from app.agent import loop
 from app.config import settings
 from app.db import tx
@@ -62,9 +62,6 @@ def test_showcase_case(api, data, case_id):
     case = run(api, data, case_id)
     s, flags = case["submission"], {f["code"] for f in case["flags"]}
     drafts = [m["type"] for m in case["outbox"]]
-    if case_id == "pike_warehouses":
-        assert s["state"] == "needs_review" and "duplicate_held_by_other" in flags and drafts == ["clearance_notice"]
-        return
     if "band" in expected:
         assert s["appetite_band"] == expected["band"]
     if "tier" in expected:
@@ -87,8 +84,8 @@ def test_need_info_reply_decision_handoff(api, data):
     assistant, draft = api.as_("assistant"), case["outbox"][0]
     assert "claims history" in draft["body"]
     assert api.post(f"/outbox/{draft['id']}/approve", json={}, headers=assistant).status_code == 200
-    files = [("files", (p.name, p.read_bytes())) for p in (data / "orrin" / "reply").iterdir()]
-    assert api.post(f"/submissions/{case['id']}/reply", files=files, headers=assistant).status_code == 200
+    reply = [("files", ("reply.eml", (data / "orrin" / "reply.eml").read_bytes()))]
+    assert api.post("/mail", files=reply, headers=assistant).status_code == 201
     drain()
     url = f"/submissions/{case['id']}"
     assert api.get(url, headers=assistant).json()["submission"]["state"] == "awaiting_decision"
@@ -151,20 +148,73 @@ def test_model_down_hands_the_case_to_a_person(api, data, monkeypatch):
 
 def test_agent_stops_at_step_limit(api, data, monkeypatch):
     def circles(prompt_id, inputs, schema):
-        if prompt_id == "extract_v1":
+        if prompt_id == "extract_v2":
             return fake_model.call(prompt_id, inputs, schema)
-        return gateway.Result(schema(tool="send_email", reason="?"), "scripted", prompt_id, 0, 0, 0.0)
+        return gateway.Result(loop.Action(tool="send_email", reason="?"), "scripted", prompt_id, 0, 0, 0.0)
 
     monkeypatch.setattr(gateway, "call_model", circles)
     case = run(api, data, "kessler")
-    assert case["submission"]["state"] == "needs_review" and "step limit" in case["review_reason"]["reason"]
+    assert case["submission"]["state"] == "needs_review"
+    assert "repeated a failing step" in case["review_reason"]["reason"]
     with tx() as conn:
         assert audit.verify_chain(conn) is None
         errors = conn.execute("select count(*) as n from tool_calls where error like 'no such tool%'").fetchone()["n"]
-    assert errors == settings.max_steps and loop.wake
+    assert errors == 3 and settings.max_steps and loop.wake
 
 
 def test_due_time():
     zone = ZoneInfo(settings.timezone)
     assert ingest.due_at(datetime(2026, 12, 30, 10, tzinfo=zone)) == datetime(2026, 12, 30, 18, tzinfo=zone)
     assert ingest.due_at(datetime(2027, 1, 1, 16, tzinfo=zone)) == datetime(2027, 1, 4, 12, tzinfo=zone)
+
+
+ATTACHMENTS = {"orrin": 3, "pike_warehouses": 2, "delmar": 4, "benning": 5, "lakefront": 3, "tolland": 4,
+               "kessler": 2, "ridgeway": 6}  # the counts in the client's inbox
+
+
+@pytest.mark.parametrize("case_id,count", ATTACHMENTS.items())
+def test_inbox_matches_the_brief_and_every_attachment_is_stored(api, data, case_id, count):
+    sid = seed.load(case_id, data)
+    with tx() as conn:
+        names = [r["filename"] for r in conn.execute("select filename from documents where submission_id=%s", (sid,))]
+    assert len(names) == count + 1 and "email.txt" in names
+
+
+def test_same_email_twice_is_one_case(api, data):
+    assert seed.load("kessler", data) == seed.load("kessler", data)
+
+
+def test_same_business_from_another_broker_is_held(api, data):
+    run(api, data, "kessler")
+    raw = (data / "kessler" / "message.eml").read_bytes()
+    raw = raw.replace(b"Orchard Risk <submissions@orchardrisk.example>", b"Other Brokers <new@otherbrokers.example>")
+    sid = mail.receive(raw.replace(b"<kessler@broker.example>", b"<second@broker.example>"), "mailbox")
+    drain()
+    case = api.get(f"/submissions/{sid}", headers=api.as_("senior")).json()
+    assert case["submission"]["state"] == "needs_review"
+    assert [m["type"] for m in case["outbox"]] == ["clearance_notice"]
+
+
+def test_stranger_cannot_reply_into_a_case(api, data):
+    run(api, data, "orrin")
+    raw = (data / "orrin" / "reply.eml").read_bytes().replace(b"@haldenbrokerage.example", b"@someoneelse.example")
+    with pytest.raises(Exception, match="not from the broker"):
+        mail.receive(raw, "mailbox")
+
+
+def test_small_model_habits_are_tolerated():
+    assert loop.Action(tool="lookup_policy_system {}").tool == "lookup_policy_system"
+    item = extract.Item(field="insured.name", value="Orrin Inc.", quote="[page 1]From: x\n\nfor Orrin Inc.")
+    assert extract.verify(item, "[page 1]\nFrom: x\n\nfor Orrin Inc.") is None
+
+
+def test_a_total_is_never_read_as_one_location():
+    item = extract.Item(field="locations[0].tiv", value="8,400,000", quote="Total insured value: 8,400,000")
+    assert extract.tidy(item, []).field == "total_tiv"
+
+
+def test_missing_information_leaves_only_asking_for_it():
+    case = {"eval": {"band": "refer", "missing": ["claims_history"], "conflicts": []}, "fields": {}, "rules": {}}
+    schema = loop._note_schema(case).model_json_schema()
+    action = schema["properties"]["action"]
+    assert action.get("enum", [action.get("const")]) == ["need_info"]

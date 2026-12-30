@@ -31,7 +31,7 @@ function Body({ role }: { role: string }) {
           <select className={field} value={state} onChange={(e) => setState(e.target.value)} aria-label="Filter by state">
             <option value="">All states</option>{states.map((s) => <option key={s} value={s}>{words(s)}</option>)}
           </select>
-          {role === "assistant" && <NewSubmission done={reload} />}
+          {role === "assistant" && <NewEmail done={reload} />}
         </div>}>
         <Table head={["Reference", "Insured", "Broker", "Due", "State", "Appetite", "Insured value", "Assigned"]}>
           {shown.map((r) => (
@@ -51,23 +51,22 @@ function Body({ role }: { role: string }) {
   );
 }
 
-function NewSubmission({ done }: { done: () => void }) {
+function NewEmail({ done }: { done: () => void }) {
   const [message, setMessage] = useState("");
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
     try {
-      await call("/submissions", { method: "POST", body: new FormData(form) });
+      await call("/mail", { method: "POST", body: new FormData(form) });
       form.reset(); setMessage("Received. The agent is preparing it."); done();
     } catch (err) { setMessage((err as Error).message); }
   }
   return (
-    <Sheet title="New submission" trigger={<Button>New submission</Button>}>
+    <Sheet title="Deliver an email" trigger={<Button>Deliver an email</Button>}>
       <form onSubmit={submit} className="space-y-3 text-sm">
-        <label className="block">Broker<input name="broker" required className={field} /></label>
-        <label className="block">Email subject<input name="subject" required className={field} /></label>
-        <label className="block">Email and attachments (.eml, .txt, .pdf, .xlsx)<input name="files" type="file" multiple className={field} /></label>
-        <Button type="submit">Submit</Button>
+        <p className="text-zinc-500">Stands in for the submissions mailbox. Broker, subject and attachments are read from the email. A reply joins its own case.</p>
+        <label className="block">Email files (.eml)<input name="files" type="file" accept=".eml" multiple required className={field} /></label>
+        <Button type="submit">Deliver</Button>
         <p>{message}</p>
       </form>
     </Sheet>

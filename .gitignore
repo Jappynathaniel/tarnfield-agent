@@ -10,3 +10,4 @@ evals/results/*.json
 web/out/
 web/next-env.d.ts
 *.tsbuildinfo
+*.egg-info/
