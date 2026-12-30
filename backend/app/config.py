@@ -23,6 +23,13 @@ class Settings(BaseSettings):
     stubs_url: str = "http://localhost:8100"
     retention_years: int = 7
 
+    rules_dir: str = ""  # defaults to <repo>/rules
+    auth_secret: str = "dev-only-change-me"
+    demo_password: str = "demo"
+    run_worker: bool = True
+    cors_origins: str = "http://localhost:3000"
+    timezone: str = "Asia/Kolkata"
+
     @property
     def model_id(self) -> str:
         return self.anthropic_model if self.model_provider == "anthropic" else self.ollama_model

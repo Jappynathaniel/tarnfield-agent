@@ -57,7 +57,7 @@ def _call_anthropic(system: str, user: str) -> tuple[str, int, int]:
     client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
     msg = client.messages.create(
         model=settings.anthropic_model,
-        max_tokens=2048,
+        max_tokens=4096,
         temperature=0,
         system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
         messages=[{"role": "user", "content": user}],

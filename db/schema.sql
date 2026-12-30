@@ -51,7 +51,7 @@ create table documents (
   kind text,                                -- application | schedule_of_values | claims_history | email | other
   mime text not null,
   sha256 text not null,
-  storage_path text not null,
+  content bytea not null,                    -- kept in the database: one store to secure and back up
   text_content text,                        -- extracted text with [page N] markers
   readable boolean not null default true,
   ocr_used boolean not null default false,
