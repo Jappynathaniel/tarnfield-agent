@@ -1,6 +1,6 @@
 # Build plan · Tarnfield submission preparation agent
 
-Read this file, `DATA_MAP.md`, `WORK_ORDER.md`, `client-answers.md`, `rules/*.yaml`, `db/schema.sql` and `data/cases.yaml` before writing code. Build one slice at a time, in order. A slice is done only when its acceptance checks pass. Do not add features that are not in this file.
+Read this file, `DATA_MAP.md`, `SCENARIOS.md`, `WORK_ORDER.md`, `client-answers.md`, `rules/*.yaml`, `db/schema.sql` and `data/cases.yaml` before writing code. Build one slice at a time, in order. A slice is done only when its acceptance checks pass. Do not add features that are not in this file.
 
 ## Fixed decisions (do not change)
 | Item | Choice |

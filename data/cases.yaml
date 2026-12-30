@@ -113,3 +113,11 @@
   documents: [application_pdf, sov_xlsx, claims_pdf]
   tests: two locations; building detail missing; same business already submitted by another broker
   expected: {complete: false, missing: ["locations[1].year_built"], clearance: duplicate_held_by_other, first_response: clearance_notice}
+
+# Scenario variants (generated, each with an expected outcome)
+- {id: late_arrival, base: kessler, received_local: "17:30", tests: "after 15:00 cutoff -> due next working day", expected: {due: next_working_day}}
+- {id: weekend_arrival, base: kessler, received_local: "Sat 11:00", tests: "weekend -> due next working day", expected: {due: next_working_day}}
+- {id: partial_reply, base: orrin, broker_reply: {adds: [], note: "claims to follow"}, tests: "reply fixes nothing -> still need info", expected: {first_response: need_info, still_missing: [claims_history]}}
+- {id: contradicting_reply, base: benning, broker_reply: {sov_tiv: 31000000}, tests: "reply gives a third value -> conflict stays", expected: {flags: [conflict_tiv]}}
+- {id: no_attachments, base: kessler, documents: [], tests: "email only -> need all documents", expected: {first_response: need_info, missing: [application, schedule_of_values, claims_history]}}
+- {id: override, base: kessler, decision: {action: refer, reason: "Broker relationship under review"}, tests: "underwriter overrides quote recommendation", expected: {overrode_recommendation: true}}
