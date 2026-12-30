@@ -12,7 +12,7 @@ from app_stubs_loader import stubs_app
 from fastapi.testclient import TestClient
 
 from app import audit, auth, extract, ingest, mail, seed, systems, worker
-from app.agent import loop
+from app.agent import loop, tools
 from app.config import settings
 from app.db import tx
 from app.llm import gateway
@@ -218,3 +218,23 @@ def test_missing_information_leaves_only_asking_for_it():
     schema = loop._note_schema(case).model_json_schema()
     action = schema["properties"]["action"]
     assert action.get("enum", [action.get("const")]) == ["need_info"]
+
+
+def test_a_wrong_amount_in_the_summary_is_refused():
+    case = {"eval": {"total_tiv": "57000000"}, "fields": {"F1": {"field_path": "total_tiv", "value": 57000000.0}},
+            "rules": {}}
+    assert tools.unsupported_amounts("Total insured value is $57,000,000 ($57 million).", case) == []
+    assert tools.unsupported_amounts("Total insured value is $570 million.", case) == ["$570 million"]
+
+
+def test_name_from_the_model_loses_trailing_punctuation_and_listed_claims_cancel_none(monkeypatch):
+    reply = extract.Extraction(items=[
+        extract.Item(field="insured.name", value="Acme Inc.", quote="Insured: Acme Inc."),
+        extract.Item(field="claims.none_declared", value="true", quote="claim $5,000"),
+        extract.Item(field="claims[0].amount", value="5,000", quote="claim $5,000")])
+    monkeypatch.setattr(extract.gateway, "call_model",
+                        lambda *a: gateway.Result(reply, "scripted", "extract_v2", 0, 0, 0.0))
+    found, _, _ = extract.extract_all([{"id": 1, "filename": "a.pdf", "kind": "other", "readable": True,
+                                        "text_content": "[page 1]\nInsured: Acme Inc.\n2023: claim $5,000"}])
+    assert [i["field"] for i in found] == ["insured.name", "claims[0].amount"]
+    assert found[0]["value"] == "Acme Inc"

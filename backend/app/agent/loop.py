@@ -189,6 +189,8 @@ def _note_schema(case: dict) -> type[CaseNote]:
                "need_info": ["need_info", "decline", "unsure"], "decline": ["decline", "unsure"]}[floor]
     if floor == "need_info" and case["eval"]["missing"]:
         allowed = ["need_info"]  # something required is absent: asking for it is the only honest next step
+    if not case["eval"]["conflicts"]:
+        allowed = [a for a in allowed if a != "unsure"]  # "unsure" is for facts that disagree; escalate covers the rest
     reason = create_model("Reason", text=(str, ...), evidence=(list[Literal[tuple(case["fields"]) or ("",)]], ...),
                           rules=(list[Literal[tuple(case["rules"]) or ("",)]], ...))
     return create_model("Note", __base__=CaseNote, action=(Literal[tuple(allowed)], ...),

@@ -1,11 +1,14 @@
 """The agent's tools. There is deliberately no tool that decides, sends, or edits rules."""
 from __future__ import annotations
 
+import json
+import re
+
 import yaml
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ValidationError
 
-from app import audit, rules, systems
+from app import audit, normalise, rules, systems
 from app.db import tx
 from app.state import transition
 
@@ -144,6 +147,9 @@ def write_case(sid, args: dict) -> dict:
             raise ToolError(f"action must be one of {order}")
         if order.index(note.action) < order.index(floor) or (floor == "need_info" and note.action == "refer"):
             raise ToolError(f"the rules require at least '{floor}'")
+        wrong = unsupported_amounts(" ".join([note.summary, *(r.text for r in note.reasons)]), case)
+        if wrong:
+            raise ToolError(f"these amounts are not in the case, correct or remove them: {', '.join(wrong)}")
         reasons = []
         for r in note.reasons:
             bad = [x for x in r.evidence if x not in case["fields"]] + [x for x in r.rules if x not in case["rules"]]
@@ -160,6 +166,22 @@ def write_case(sid, args: dict) -> dict:
                           versions={**rules.versions(), "prompt": "plan_v3,write_v1"})
         transition(conn, sid, "investigated", "agent", AGENT)
     return {"saved": True}
+
+
+AMOUNT = re.compile(r"\$\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:million|thousand|billion|[kmb]\b))?"
+                    r"|\b\d[\d,]*(?:\.\d+)?\s?(?:million|billion)\b", re.I)
+
+
+def unsupported_amounts(text: str, case: dict) -> list[str]:
+    """Money written in the summary must be a figure the case actually holds."""
+    seen = json.dumps([case["eval"], [f["value"] for f in case["fields"].values()],
+                       [r["detail"] for r in case["rules"].values()]], default=str)
+    known = [normalise.money(m) for m in AMOUNT.findall(seen)]
+    known += [float(n) for n in re.findall(r"\d+(?:\.\d+)?", seen)]
+    known.append(sum(f["value"] for f in case["fields"].values() if f["field_path"].endswith(".amount")
+                     and isinstance(f["value"], int | float)))
+    return [m for m in AMOUNT.findall(text)
+            if not any(k and abs(normalise.money(m) - k) <= 0.005 * k for k in known)]
 
 
 def _snapshot(f: dict) -> dict:

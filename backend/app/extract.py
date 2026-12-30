@@ -103,6 +103,14 @@ def from_schedule(doc: dict) -> list[dict]:
     return items
 
 
+def from_email(doc: dict) -> list[dict]:
+    """Who sent it is in the message itself; no model needed."""
+    if m := re.search(r"^From: (.+)$", doc["text_content"], re.M):
+        return [{"field": "broker.name", "value": m[1].strip(), "document_id": doc["id"], "kind": doc["kind"],
+                 "page": 1, "quote": m[0]}]
+    return []
+
+
 def latest_documents(conn, submission_id) -> list[dict]:
     """A newer file with the same name replaces the older one; both stay on record."""
     return conn.execute(
@@ -115,9 +123,12 @@ def extract_all(docs: list[dict]) -> tuple[list[dict], list[dict], list[gateway.
     for d in docs:
         if not d["readable"] or not d["text_content"]:
             continue
-        if d["filename"].lower().endswith(".xlsx") and (rows := from_schedule(d)):
-            accepted += rows
+        rows = from_schedule(d)  # location rows written as columns, in a spreadsheet or in a form
+        accepted += rows
+        if rows and d["filename"].lower().endswith(".xlsx"):
             continue
+        if d["filename"] == "email.txt":
+            accepted += from_email(d)
         result = gateway.call_model(
             PROMPT, f'<document name="{d["filename"]}" untrusted="true">\n{d["text_content"]}\n</document>', Extraction)
         usage.append(result)
@@ -125,12 +136,20 @@ def extract_all(docs: list[dict]) -> tuple[list[dict], list[dict], list[gateway.
             if not item.value.strip():
                 continue  # "not stated" is not a claim to check
             item = tidy(item, accepted)
+            if (rows and item.field.startswith("locations[")) or (
+                    d["filename"] == "email.txt" and item.field == "broker.name"):
+                continue  # already read by code
             why = verify(item, d["text_content"])
             if why:
                 rejected.append({"document": d["filename"], "field": item.field, "value": item.value, "why": why})
             else:
                 accepted.append({"field": item.field, "value": typed(item.field, item.value), "document_id": d["id"],
                                  "kind": d["kind"], "page": item.page, "quote": item.quote})
+    if any(re.match(r"claims\[\d+\]", i["field"]) for i in accepted):
+        accepted = [i for i in accepted if i["field"] != "claims.none_declared"]  # claims are listed, so not "none"
+    for i in accepted:
+        if i["field"] in ("insured.name", "broker.name"):
+            i["value"] = str(i["value"]).strip(" .,;")
     return accepted, rejected, usage
 
 
