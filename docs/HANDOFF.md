@@ -1,4 +1,6 @@
 # Handoff
-State: plan frozen (30 Dec 2026, 22:15 IST). No code yet.
-Next: slice 1 (skeleton) in docs/BUILD_PLAN.md.
-Needed from Nathaniel before slice 1 deploy: GitHub repo URL, Anthropic API key with spend cap, OK to create Supabase project and Render services.
+State (30 Dec 2026, 22:30 IST): plan frozen; scaffold done.
+Done: .env.example (key placeholder, MODEL_PROVIDER ollama|anthropic), config.py, llm/gateway.py (Anthropic + Ollama, schema, one retry, cost), /health, 4 gateway tests, CI workflow.
+Next: rest of slice 1 (schema applied to Supabase, Next.js app, Render deploy), then slice 2 (stubs).
+Resume: cd backend && uv sync && uv run pytest -q
+Needed: GitHub repo (push this), Anthropic key in .env / Render (never in git).
