@@ -7,6 +7,6 @@ tiers:
     max_tiv: 50000000
   - role: cuo
     max_tiv: null          # no limit
-# An appetite "refer" band moves the case at least one tier above the tier its TIV needs.
-exception_bumps_tier: true
+# "Exceptions are referred": an appetite refer band needs at least this tier, whatever the insured value.
+exception_min_tier: senior_underwriter
 assignment: round_robin_within_tier

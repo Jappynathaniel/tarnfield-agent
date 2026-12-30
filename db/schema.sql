@@ -34,6 +34,7 @@ create table submissions (
   received_at timestamptz not null default now(),
   due_at timestamptz not null,              -- end of the working day received
   state case_state not null default 'received',
+  prior_state case_state,                    -- where to resume after needs_review
   insured_name text,
   policy_start_date date,
   total_tiv numeric,
@@ -169,27 +170,42 @@ create table audit_events (
   payload jsonb not null,
   versions jsonb not null default '{}',     -- {model, prompt, appetite, authority, completeness}
   prev_hash text,
-  hash text not null
+  hash text not null default ''
 );
 
--- Hash chain: hash = sha256(prev_hash || canonical row content)
+-- Hash chain: hash = sha256(prev_hash || row content). One function is used to write AND to verify.
+create or replace function audit_hash(r audit_events) returns text as $$
+  select encode(digest(concat_ws('|', r.prev_hash, r.id::text, coalesce(r.submission_id::text,''),
+    extract(epoch from r.at)::text, r.actor_type, r.actor_id, r.event, coalesce(r.from_state::text,''),
+    coalesce(r.to_state::text,''), r.payload::text, r.versions::text), 'sha256'), 'hex')
+$$ language sql stable set search_path = public, extensions;
+
 create or replace function audit_chain() returns trigger as $$
 declare last text;
 begin
+  -- one writer at a time until commit, so two transactions can never fork the chain
+  perform pg_advisory_xact_lock(814001);
+  new.id := nextval(pg_get_serial_sequence('audit_events','id'));  -- id order = chain order
   select hash into last from audit_events order by id desc limit 1;
   new.prev_hash := coalesce(last, 'genesis');
-  new.hash := encode(digest(new.prev_hash || new.submission_id::text || new.at::text ||
-              new.actor_type || new.actor_id || new.event ||
-              coalesce(new.from_state::text,'') || coalesce(new.to_state::text,'') ||
-              new.payload::text || new.versions::text, 'sha256'), 'hex');
+  new.hash := audit_hash(new);
   return new;
-end $$ language plpgsql;
+end $$ language plpgsql set search_path = public, extensions;
 create trigger audit_chain_t before insert on audit_events for each row execute function audit_chain();
 
--- Append-only: block edits and deletes
+-- Append-only: block edits, deletes and truncation
 create or replace function audit_immutable() returns trigger as $$
 begin raise exception 'audit_events is append-only'; end $$ language plpgsql;
 create trigger audit_no_update before update or delete on audit_events for each row execute function audit_immutable();
+create trigger audit_no_truncate before truncate on audit_events for each statement execute function audit_immutable();
+
+-- Supabase exposes public tables over its REST API. RLS with no policies closes that route;
+-- only the backend's direct database connection can read or write.
+do $$ declare t text; begin
+  for t in select tablename from pg_tables where schemaname = 'public' loop
+    execute format('alter table %I enable row level security', t);
+  end loop;
+end $$;
 
 create index on submissions(state, due_at);
 create index on audit_events(submission_id, id);
