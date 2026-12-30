@@ -1,0 +1,12 @@
+# From the client: underwriters up to $10M insured value, seniors $50M, CUO above. Exceptions referred.
+version: authority-2026.12.30-1
+tiers:
+  - role: underwriter
+    max_tiv: 10000000
+  - role: senior_underwriter
+    max_tiv: 50000000
+  - role: cuo
+    max_tiv: null          # no limit
+# An appetite "refer" band moves the case at least one tier above the tier its TIV needs.
+exception_bumps_tier: true
+assignment: round_robin_within_tier

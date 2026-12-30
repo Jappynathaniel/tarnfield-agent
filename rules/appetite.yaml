@@ -1,0 +1,45 @@
+# Tarnfield demo appetite guide (written by us; the client asked for our own version)
+# Each item is accept | refer | decline. Overall band = worst band across dimensions.
+version: appetite-2026.12.30-1
+
+industries:            # by NAICS-like code
+  accept:
+    "332710": Machine shops
+    "493110": General warehousing and storage
+    "531130": Self storage
+    "442110": Furniture retail
+    "323111": Commercial printing
+    "541000": Professional offices
+  refer:
+    "493120": Refrigerated warehousing (cold storage)
+    "311000": Food manufacturing
+    "721110": Hotels
+  decline:
+    "325920": Explosives and fireworks
+    "562000": Waste management
+    "111998": Cannabis cultivation
+
+construction:          # ISO-style classes
+  accept: [fire_resistive, masonry_noncombustible, noncombustible]
+  refer: [joisted_masonry]
+  decline_if: { construction: frame, sprinklered: false, min_tiv: 5000000 }
+  refer_if:   { construction: frame }
+
+sprinklers:
+  refer_if_absent_over_tiv: 2000000
+
+states:
+  accept: [OH, PA, IN, MI, IL, WI, KY, TN, NC, VA, GA, MO]
+  refer: [FL, TX, SC]   # wind and coastal exposure
+  decline_other: true
+
+claims:                # last 5 years
+  refer_if: { count_gte: 3 }
+  refer_if_any_single_gte: 250000
+
+lines:
+  property: underwrite
+  general_liability: refer   # assumption: GL always referred in the demo
+
+lead_time_days:
+  decline_if_less_than: 3    # policy starts too soon to underwrite
